@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "changed",
+					"summary": "License: production use depends on good standing under any commercial agreement with the Licensor, and the license gains a termination clause with a 30-day cure period"
+				}
+			],
+			"date": "2026-12-09",
+			"version": "0.17.5"
+		},
+		{
+			"changes": [
+				{
 					"detail": "The source scan reads text files up to 32 MiB instead of 2 MiB. Real projects commit text files of several MB: a generated search index (4.8 MB), generated data (3.5 MB), an SVG with an embedded image (10.9 MB). Each one over the old limit was left unread, which made the scan incomplete, and production refuses an incomplete scan. Reading them is cheap (an 11 MB file scans in well under a second), and the 64 MiB total and the time budget still bound a scan.",
 					"kind": "fixed",
 					"summary": "Text files of several MB are scanned instead of making the scan incomplete"
