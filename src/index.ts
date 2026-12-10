@@ -1,4 +1,4 @@
-import { Type, type Static } from "@sinclair/typebox";
+import { Type, type Static } from "typebox";
 import { ISO_TIMESTAMP_PATTERN } from "./primitives";
 
 export * from "./contracts";

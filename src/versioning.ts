@@ -2,7 +2,7 @@ import {
   compare as comparePep440,
   valid as validPep440,
 } from "@renovatebot/pep440";
-import { Type, type Static } from "@sinclair/typebox";
+import { Type, type Static } from "typebox";
 import { PackageURL, type PurlQualifiers } from "packageurl-js";
 import { compare as compareSemver, valid as validSemver } from "semver";
 import type { ComponentIdentity } from "./contracts";
