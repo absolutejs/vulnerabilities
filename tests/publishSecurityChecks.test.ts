@@ -349,3 +349,57 @@ test("redact keeps only the ends of long values", () => {
   expect(redact(STRIPE_LIVE)).toBe(`sk_live_…${STRIPE_LIVE.slice(-4)}`);
   expect(redact("short")).toBe("••••");
 });
+
+describe("admin rights from a setting", () => {
+  test("an admin email list read from the environment is a warning naming the setting", () => {
+    const code = [
+      "const adminEmails = () => (process.env.WSP_ADMIN_EMAILS ?? '').split(',');",
+      "export const isAdmin = (email: string) => adminEmails().includes(email);",
+    ].join("\n");
+    const findings = scanFileText("src/backend/auth/requireUser.ts", code);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      excerpt: "WSP_ADMIN_EMAILS",
+      line: 1,
+      rule: "env-granted-admin",
+      severity: "warning",
+    });
+  });
+
+  test("finds the other spellings: ids, domains, bracket access", () => {
+    for (const name of [
+      "ADMIN_EMAILS",
+      "SUPERUSER_IDS",
+      "STAFF_DOMAINS",
+      "APP_ADMIN_USER_IDS",
+    ]) {
+      const findings = scanFileText(
+        "src/backend/admin.ts",
+        `const list = process.env["${name}"];`,
+      );
+      expect(findings.map((finding) => finding.rule)).toEqual([
+        "env-granted-admin",
+      ]);
+    }
+  });
+
+  test("leaves credentials and unrelated settings alone", () => {
+    for (const name of [
+      "ADMIN_PASSWORD",
+      "ADMIN_TOKEN",
+      "ADMIN_PORT",
+      "SUPPORT_EMAIL",
+      "ADMIN_EMAIL_FROM",
+      "ADMIN_EMAIL",
+      "ADMIN_USER",
+    ]) {
+      const findings = scanFileText(
+        "src/backend/admin.ts",
+        `const value = process.env.${name};`,
+      );
+      expect(
+        findings.filter((finding) => finding.rule === "env-granted-admin"),
+      ).toEqual([]);
+    }
+  });
+});

@@ -9,6 +9,7 @@ export type PublishSecuritySeverity = "info" | "severe" | "warning";
 
 export type PublishSecurityRule =
   | "dependency-advisory"
+  | "env-granted-admin"
   | "image-advisory"
   | "browser-env-secret"
   | "committed-env-file"
