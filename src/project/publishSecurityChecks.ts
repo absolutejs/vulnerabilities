@@ -361,6 +361,30 @@ const browserEnvSecretFinding = (
   title: "Page code reads a server secret",
 });
 
+/* A setting that lists who is an admin (plural: a single ADMIN_EMAIL is
+ * usually where notifications go): ADMIN_EMAILS, WSP_ADMIN_EMAILS,
+ * SUPERUSER_IDS, STAFF_DOMAINS. Credentials (ADMIN_PASSWORD, ADMIN_TOKEN) are
+ * a different finding. An app builder on AbsoluteJS wrote exactly this on
+ * 2026-12-12: "isAdmin = ... || adminEmails().includes(user.email)". */
+const ADMIN_LIST_NAME =
+  /(?:^|_)(?:ADMIN|ADMINS|ADMINISTRATORS?|SUPERUSERS?|SUPER_ADMINS?|STAFF|OWNERS?|MODERATORS?)_(?:EMAILS|EMAIL_LIST|USERS|USER_IDS|IDS|LIST|ACCOUNTS|ADDRESSES|DOMAINS|ALLOWLIST|WHITELIST)$/;
+
+const envGrantedAdminFinding = (
+  context: FileContext,
+  name: string,
+  index: number,
+): PublishSecurityFinding => ({
+  excerpt: name,
+  file: context.file,
+  fingerprint: fingerprintOf("env-granted-admin", context.file, name),
+  fix: `Keep admins in your database (a role column on users, or an admins table), check that role on the server for every admin route, and remove ${name}. Make the first admin by setting their role in your database.`,
+  line: lineAt(context.text, index),
+  rule: "env-granted-admin",
+  severity: "warning",
+  summary: `Admin rights come from the ${name} setting, a list matched against each account. Anyone who signs up with a listed address before its owner does, or on a site that does not confirm addresses, becomes an admin, and removing someone means editing settings and redeploying instead of changing one row.`,
+  title: "Admin rights come from a setting",
+});
+
 const envChecks = (context: FileContext) => {
   if (
     !CODE_EXTENSIONS.has(path.extname(context.file)) ||
@@ -381,6 +405,8 @@ const envChecks = (context: FileContext) => {
       return [publicEnvSecretFinding(context, name, index)];
     if (browser && BROWSER_SECRET_NAME.test(name))
       return [browserEnvSecretFinding(context, name, index)];
+    if (ADMIN_LIST_NAME.test(name))
+      return [envGrantedAdminFinding(context, name, index)];
 
     return [];
   });
