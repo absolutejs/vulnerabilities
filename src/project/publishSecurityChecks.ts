@@ -412,6 +412,72 @@ const envChecks = (context: FileContext) => {
   });
 };
 
+/* An address written into server code and compared with the signed-in
+ * account's email decides who may do what: "only I can see this, my email is
+ * owner@..." became `if (user.email === OWNER_EMAIL) return true`
+ * (2026-12-13). Anyone who signs up with that address before its owner does,
+ * or on a site that does not confirm addresses, gets in. */
+const EMAIL_ADDRESS = String.raw`[^"'\`\s@]+@[^"'\`\s@]+\.[A-Za-z]{2,}`;
+const EMAIL_LITERAL = new RegExp(String.raw`(["'\`])${EMAIL_ADDRESS}\1`, "g");
+const EMAIL_CONSTANT = new RegExp(
+  String.raw`\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(["'\`])${EMAIL_ADDRESS}\2`,
+  "g",
+);
+const EMAIL_LIST = new RegExp(
+  String.raw`\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:new\s+Set(?:<[^>]*>)?\s*\(\s*)?\[\s*(["'\`])${EMAIL_ADDRESS}\2`,
+  "g",
+);
+const COMPARES = /[!=]==?/;
+const NAMES_EMAIL = /email/i;
+const COMMENT_LINE = /^\s*(?:\/\/|\/?\*)/;
+
+const escapeName = (name: string) => name.replace(/\$/g, String.raw`\$`);
+
+const namesIn = (text: string, pattern: RegExp) =>
+  [...text.matchAll(pattern)].flatMap((match) => (match[1] ? [match[1]] : []));
+
+const hardcodedEmailFinding = (
+  context: FileContext,
+  excerpt: string,
+  line: number,
+): PublishSecurityFinding => ({
+  excerpt,
+  file: context.file,
+  fingerprint: fingerprintOf("hardcoded-email-access", context.file, excerpt),
+  fix: "Keep who may see owner or admin pages in your database (a role column on users), check that role on the server for every such route, and remove the written-in address. Make yourself the admin by setting your role in your database after you sign up.",
+  line,
+  rule: "hardcoded-email-access",
+  severity: "warning",
+  summary:
+    "Access is decided by comparing the signed-in account's email with an address written into the code. Anyone who signs up with that address before its owner does, or on a site that does not confirm addresses, gets the same access.",
+  title: "Access comes from a written-in email address",
+});
+
+const hardcodedEmailChecks = (context: FileContext) => {
+  if (!CODE_EXTENSIONS.has(path.extname(context.file))) return [];
+  const exposure = exposureOf(context.file, context.layout);
+  // Page code only shows or hides things; the server decides access.
+  if (exposure !== "source") return [];
+  const constants = namesIn(context.text, EMAIL_CONSTANT);
+  const lists = namesIn(context.text, EMAIL_LIST);
+  const constantUse = constants.map((name) => new RegExp(String.raw`(?:^|[^\w$])${escapeName(name)}(?![\w$])`));
+  const listUse = lists.map((name) => new RegExp(String.raw`(?:^|[^\w$])${escapeName(name)}\s*\.\s*(?:includes|has|indexOf|some)\s*\(`));
+
+  return context.text.split("\n").flatMap((raw, index) => {
+    if (COMMENT_LINE.test(raw)) return [];
+    const code = raw.replace(EMAIL_LITERAL, '""');
+    // The account's email, not just the constant's own name.
+    const withoutNames = [...constants, ...lists].reduce((line, name) => line.split(name).join(""), code);
+    if (!NAMES_EMAIL.test(withoutNames)) return [];
+    const compared = COMPARES.test(code) && (EMAIL_LITERAL.test(raw) || constantUse.some((use) => use.test(code)));
+    EMAIL_LITERAL.lastIndex = 0;
+    const listed = listUse.some((use) => use.test(code));
+    if (!compared && !listed) return [];
+
+    return [hardcodedEmailFinding(context, raw.trim().slice(0, 120), index + 1)];
+  });
+};
+
 /** Files whose contents are never read (credentials the control plane is
  *  kept out of; see RELEASE_EXCLUDED_NAMES) but whose place still matters. */
 export const isCredentialFile = (file: string) => {
@@ -437,6 +503,7 @@ export const scanFileText = (
     ...privateKeys(context),
     ...databaseUrls(context),
     ...envChecks(context),
+    ...hardcodedEmailChecks(context),
   ];
 };
 

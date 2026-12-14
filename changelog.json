@@ -6,6 +6,20 @@
 			"changes": [
 				{
 					"kind": "security",
+					"summary": "The publish scan warns when server code decides access by comparing the signed-in account's email with an address written into the code: anyone who signs up with that address first gets the same access",
+					"symbols": [
+						"PublishSecurityRule",
+						"scanFileText"
+					]
+				}
+			],
+			"date": "2026-12-14",
+			"version": "0.17.8"
+		},
+		{
+			"changes": [
+				{
+					"kind": "security",
 					"summary": "The publish scan warns when admin rights come from a setting (ADMIN_EMAILS, SUPERUSER_IDS and the like): anyone who signs up with a listed address first becomes an admin",
 					"symbols": [
 						"PublishSecurityRule",
