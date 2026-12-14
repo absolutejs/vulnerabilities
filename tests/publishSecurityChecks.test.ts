@@ -403,3 +403,37 @@ describe("admin rights from a setting", () => {
     }
   });
 });
+
+describe("access from a written-in email address", () => {
+  const rules = (file: string, text: string) =>
+    scanFileText(file, text)
+      .filter((finding) => finding.rule === "hardcoded-email-access")
+      .map((finding) => finding.line);
+
+  test("finds the owner check a builder wrote", () => {
+    const source = [
+      "export const OWNER_EMAIL = 'owner@juniperflow.example';",
+      "export const isOwnerAccount = async (user: { email: string }) => {",
+      "  if (user.email.trim().toLowerCase() === OWNER_EMAIL) return true;",
+      "  return false;",
+      "};",
+    ].join("\n");
+    expect(rules("src/backend/sessionRequestsApi.ts", source)).toEqual([3]);
+  });
+
+  test("finds a literal comparison, a typed constant and a list", () => {
+    expect(rules("src/backend/a.ts", `if (session.user.email === "me@studio.com") allow();`)).toEqual([1]);
+    expect(rules("src/backend/b.ts", `const ADMIN: string = "boss@x.io";\nconst ok = account.email !== ADMIN;`)).toEqual([2]);
+    expect(rules("src/backend/c.ts", `const STAFF = new Set(["a@x.io", "b@x.io"]);\nif (STAFF.has(user.email)) next();`)).toEqual([2]);
+    expect(rules("server/d.ts", `const admins = ['a@x.io'];\nreturn admins.includes(email);`)).toEqual([2]);
+  });
+
+  test("leaves sending, page code, tests and comments alone", () => {
+    expect(rules("src/backend/mail.ts", `const OWNER_EMAIL = 'owner@x.io';\nawait send({ to: OWNER_EMAIL, subject });`)).toEqual([]);
+    expect(rules("src/backend/notify.ts", `const OWNER_EMAIL = 'owner@x.io';\nif (recipient === OWNER_EMAIL) log();`)).toEqual([]);
+    expect(rules("src/frontend/pages/Nav.tsx", `const showAdmin = user.email === 'owner@x.io';`)).toEqual([]);
+    expect(rules("src/backend/owner.test.ts", `expect(user.email === 'owner@x.io').toBe(true);`)).toEqual([]);
+    expect(rules("src/backend/e.ts", `// if (user.email === 'owner@x.io') was the old way`)).toEqual([]);
+    expect(rules("src/backend/f.ts", `if (body.email === user.email) return;`)).toEqual([]);
+  });
+});
