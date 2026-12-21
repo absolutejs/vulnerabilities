@@ -6,6 +6,16 @@
 			"changes": [
 				{
 					"kind": "fixed",
+					"summary": "Health files a response the client calls invalid as \"invalid\" again: the classifier's word boundaries had been written as backspace characters, so that pattern never matched and such failures counted as generic errors"
+				}
+			],
+			"date": "2026-12-21",
+			"version": "0.17.10"
+		},
+		{
+			"changes": [
+				{
+					"kind": "fixed",
 					"summary": "collectDebianHostInventory bounds each host command with commandTimeoutMs (default 2 minutes), and a project scan no longer loses its report when removing its temporary directory fails",
 					"symbols": [
 						"collectDebianHostInventory",
