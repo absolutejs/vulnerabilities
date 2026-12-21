@@ -16,6 +16,11 @@ import type {
   SourceScanCoverage,
   SourceScanStop,
 } from "./project/types";
+import {
+  recordVulnerabilityFailure,
+  recordVulnerabilityProblem,
+  recordVulnerabilitySuccess,
+} from "./healthLog";
 
 export * from "./project/types";
 export * from "./project/publishSecurityChecks";
@@ -283,9 +288,13 @@ async function scanAdvisories(
         config,
         env,
         options.databaseUpdateTimeoutMs ?? DATABASE_UPDATE_TIMEOUT_MS,
-      ).catch((error: unknown) => {
-        updateFailure = error;
-      });
+      ).then(
+        () => recordVulnerabilitySuccess("database", "grype"),
+        (error: unknown) => {
+          updateFailure = error;
+          recordVulnerabilityFailure("database", "grype", error);
+        },
+      );
     const result = await execute(
       grype,
       ["--config", config, "-q", "-o", "json", target],
@@ -314,6 +323,7 @@ async function scanAdvisories(
     if (status.valid !== true || !databaseBuilt)
       throw new Error("Unverified database");
     findings.push(...found);
+    recordVulnerabilitySuccess("scanner", scope);
     checks.push({
       name: scope,
       checked: scope === "image" ? 1 : checked,
@@ -325,6 +335,7 @@ async function scanAdvisories(
         : file,
     });
   } catch (error) {
+    recordVulnerabilityFailure("scanner", scope, error);
     checks.push({
       name: scope,
       checked,
@@ -332,7 +343,11 @@ async function scanAdvisories(
       detail: withCause(detail, error),
     });
   } finally {
-    if (directory) await rm(directory, { recursive: true, force: true });
+    // A temporary directory left behind must not throw away the report.
+    if (directory)
+      await rm(directory, { recursive: true, force: true }).catch(
+        () => undefined,
+      );
   }
 }
 
