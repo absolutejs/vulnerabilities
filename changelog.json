@@ -5,6 +5,37 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "collectDebianHostInventory bounds each host command with commandTimeoutMs (default 2 minutes), and a project scan no longer loses its report when removing its temporary directory fails",
+					"symbols": [
+						"collectDebianHostInventory",
+						"DEFAULT_HOST_COMMAND_TIMEOUT_MS"
+					]
+				},
+				{
+					"kind": "added",
+					"summary": "Health checks for @absolutejs/health at @absolutejs/vulnerabilities/health: feed fetches by feed id, the snapshot store, sync history, the Grype scanner and its database updates, plus a freshness check that reads each feed's stored snapshot against its own limit",
+					"symbols": [
+						"createVulnerabilityHealthChecks",
+						"clearVulnerabilityHealthLog"
+					]
+				},
+				{
+					"kind": "fixed",
+					"summary": "syncFeed stops waiting for a feed adapter after timeoutMs (default DEFAULT_FEED_TIMEOUT_MS, 10 minutes), even one that ignores its signal; a hung adapter used to hold the sync forever. A failing snapshot store is reported as 'Saving the feed snapshot failed' instead of as the feed's error, and an adapter's invalid fetchedAt fails the sync instead of saving a snapshot that reads as stale forever",
+					"symbols": [
+						"syncFeed",
+						"syncFeedRecorded",
+						"DEFAULT_FEED_TIMEOUT_MS"
+					]
+				}
+			],
+			"date": "2026-12-21",
+			"version": "0.17.9"
+		},
+		{
+			"changes": [
+				{
 					"kind": "security",
 					"summary": "The publish scan warns when server code decides access by comparing the signed-in account's email with an address written into the code: anyone who signs up with that address first gets the same access",
 					"symbols": [

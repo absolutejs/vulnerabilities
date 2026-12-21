@@ -84,17 +84,49 @@ const optionalJson = async (target: HostCommandTarget, command: string) => {
   }
 };
 
+/** How long one inventory command may take (default 2 minutes): a host
+ *  whose command hangs used to hold the inventory forever. */
+export const DEFAULT_HOST_COMMAND_TIMEOUT_MS = 120_000;
+
+const bounded = (
+  target: HostCommandTarget,
+  timeoutMs: number,
+): HostCommandTarget => ({
+  ...target,
+  exec: (command) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      target.exec(command),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `Host command timed out after ${timeoutMs} ms: ${command.split(" ")[0]}`,
+              ),
+            ),
+          timeoutMs,
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+  },
+});
+
 export const collectDebianHostInventory = async (
   target: HostCommandTarget,
-  options: { collectedAt?: string } = {},
+  options: { collectedAt?: string; commandTimeoutMs?: number } = {},
 ): Promise<DebianHostInventory> => {
+  const guarded = bounded(
+    target,
+    options.commandTimeoutMs ?? DEFAULT_HOST_COMMAND_TIMEOUT_MS,
+  );
   const [osRelease, kernel, packages, reboot, vendorSecurityStatus] =
     await Promise.all([
-      required(target, "cat /etc/os-release"),
-      required(target, "uname -r"),
-      required(target, "dpkg-query -W -f='${binary:Package}\\t${Version}\\n'"),
-      target.exec("test -f /var/run/reboot-required"),
-      optionalJson(target, "pro security-status --format json"),
+      required(guarded, "cat /etc/os-release"),
+      required(guarded, "uname -r"),
+      required(guarded, "dpkg-query -W -f='${binary:Package}\\t${Version}\\n'"),
+      guarded.exec("test -f /var/run/reboot-required"),
+      optionalJson(guarded, "pro security-status --format json"),
     ]);
 
   return {
@@ -103,7 +135,7 @@ export const collectDebianHostInventory = async (
     operatingSystem: parseOsRelease(osRelease),
     packages: parseDpkgQuery(packages),
     rebootRequired: reboot.exitCode === 0,
-    target: target.description ?? null,
+    target: guarded.description ?? null,
     vendorSecurityStatus,
   };
 };

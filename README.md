@@ -245,3 +245,30 @@ absolute scan --image registry.example.com/shop@sha256:…
 ```
 
 Image scanning uses the registry directly. A digest identifies the exact artifact. The JSON report includes a schema version, coverage per check, scanner/database provenance, findings, locations, severity, and available fixed versions. Exit codes are 0 for a complete publishable result, 1 for a complete scan with blocking findings, and 2 for incomplete coverage or an invalid request. A severe source exposure or a fixable high or critical advisory blocks production. Other advisories remain visible. This inventories known advisories, including transitive packages; it does not establish runtime reachability.
+
+## Health checks
+
+`@absolutejs/vulnerabilities/health` gives checks for `@absolutejs/health`
+(an optional peer):
+
+```ts
+import { createVulnerabilityHealthChecks } from "@absolutejs/vulnerabilities/health";
+
+createVulnerabilityHealthChecks({
+  freshness: { store, feeds: { osv: 26 * HOUR, kev: 26 * HOUR } },
+});
+```
+
+| Check                          | Fails when                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------------- |
+| `vulnerability_feeds`          | Feed adapters keep failing, timing out or returning an invalid `fetchedAt`.       |
+| `vulnerability_feed_store`     | The snapshot store keeps failing to load or save.                                 |
+| `vulnerability_feed_history`   | `syncFeedRecorded` keeps failing to write its run (degraded).                     |
+| `vulnerability_feed_freshness` | With `freshness`: a feed's stored snapshot is missing or older than its limit.    |
+| `vulnerability_scanner`        | Grype scans keep failing: missing, timing out, unusable database, invalid report. |
+| `vulnerability_database`       | Grype keeps failing to update its database (degraded).                            |
+
+`syncFeed` now stops waiting for an adapter after `timeoutMs` (default 10
+minutes), even one that ignores its signal, and
+`collectDebianHostInventory` bounds each command with `commandTimeoutMs`
+(default 2 minutes).

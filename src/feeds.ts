@@ -1,3 +1,8 @@
+import {
+  recordVulnerabilityFailure,
+  recordVulnerabilityProblem,
+  recordVulnerabilitySuccess,
+} from "./healthLog";
 export type FeedDescriptor = {
   id: string;
   name: string;
@@ -156,20 +161,86 @@ export const isFeedFresh = (input: {
   return (input.now ?? Date.now()) - fetchedAt <= input.maxAgeMs;
 };
 
+/** How long a feed adapter may take to answer before the sync stops
+ *  waiting (10 minutes). A full OSV or NVD download fits well inside it. */
+export const DEFAULT_FEED_TIMEOUT_MS = 10 * 60_000;
+
+class FeedStoreError extends Error {}
+
+/* Stop waiting when the signal fires, even for an adapter that ignores it:
+ * a hung fetch used to hold the sync, and everything after it, forever. */
+const untilAborted = <Value>(work: Promise<Value>, signal: AbortSignal) =>
+  new Promise<Value>((resolve, reject) => {
+    const stop = () =>
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new Error("Feed fetch was aborted"),
+      );
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", stop));
+  });
+
 export const syncFeed = async <T>(input: {
   adapter: FeedAdapter<T>;
   maxStaleMs: number;
   now?: number;
   signal?: AbortSignal;
   store: FeedSnapshotStore<T>;
+  /** How long the adapter may take to answer. Default
+   *  `DEFAULT_FEED_TIMEOUT_MS`. */
+  timeoutMs?: number;
 }): Promise<FeedSyncResult<T>> => {
   const descriptor = normalizeFeedDescriptor(input.adapter.descriptor);
-  const previous = await input.store.load(descriptor.id);
+  let previous: FeedSnapshot<T> | null;
   try {
-    const fetched = await input.adapter.fetch({
-      cursor: previous?.cursor ?? null,
-      ...(input.signal ? { signal: input.signal } : {}),
-    });
+    previous = await input.store.load(descriptor.id);
+  } catch (error) {
+    recordVulnerabilityFailure("store", descriptor.id, error);
+    throw error;
+  }
+  recordVulnerabilitySuccess("store", descriptor.id);
+  const save = async (snapshot: FeedSnapshot<T>) => {
+    try {
+      await input.store.save(snapshot);
+    } catch (error) {
+      recordVulnerabilityFailure("store", descriptor.id, error);
+      throw new FeedStoreError(
+        `Saving the feed snapshot failed: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+    }
+  };
+  const deadline = AbortSignal.timeout(
+    input.timeoutMs ?? DEFAULT_FEED_TIMEOUT_MS,
+  );
+  const signal = input.signal
+    ? AbortSignal.any([input.signal, deadline])
+    : deadline;
+  try {
+    let fetched: Awaited<ReturnType<FeedAdapter<T>["fetch"]>>;
+    try {
+      fetched = await untilAborted(
+        input.adapter.fetch({ cursor: previous?.cursor ?? null, signal }),
+        signal,
+      );
+    } catch (error) {
+      if (deadline.aborted)
+        recordVulnerabilityProblem("feeds", descriptor.id, "timeout");
+      else if (!input.signal?.aborted)
+        recordVulnerabilityFailure("feeds", descriptor.id, error);
+      throw error;
+    }
+    if (
+      fetched.status !== "not_modified" &&
+      !Number.isFinite(Date.parse(fetched.fetchedAt))
+    ) {
+      recordVulnerabilityProblem("feeds", descriptor.id, "schema");
+      throw new Error("Feed returned an invalid fetchedAt");
+    }
+    recordVulnerabilitySuccess("feeds", descriptor.id);
     if (fetched.status === "not_modified") {
       if (previous === null)
         return {
@@ -185,7 +256,7 @@ export const syncFeed = async <T>(input: {
         ...previous,
         fetchedAt: new Date(input.now ?? Date.now()).toISOString(),
       };
-      await input.store.save(confirmed);
+      await save(confirmed);
       return { error: null, snapshot: confirmed, status: "not_modified" };
     }
     const snapshot: FeedSnapshot<T> = {
@@ -200,7 +271,7 @@ export const syncFeed = async <T>(input: {
       }),
       revision: fetched.revision,
     };
-    await input.store.save(snapshot);
+    await save(snapshot);
     return { error: null, snapshot, status: "updated" };
   } catch (error) {
     const message =
@@ -230,6 +301,7 @@ export const syncFeedRecorded = async <T>(input: {
   runId?: string;
   signal?: AbortSignal;
   store: FeedSnapshotStore<T>;
+  timeoutMs?: number;
 }) => {
   const clock = input.clock ?? (() => new Date());
   const startedAt = clock().toISOString();
@@ -239,6 +311,7 @@ export const syncFeedRecorded = async <T>(input: {
     ...(input.now === undefined ? {} : { now: input.now }),
     ...(input.signal ? { signal: input.signal } : {}),
     store: input.store,
+    ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
   const run: FeedSyncRun = {
     completedAt: clock().toISOString(),
@@ -250,7 +323,13 @@ export const syncFeedRecorded = async <T>(input: {
     startedAt,
     status: result.status,
   };
-  await input.history.append(run);
+  try {
+    await input.history.append(run);
+  } catch (error) {
+    recordVulnerabilityFailure("history", run.feedId, error);
+    throw error;
+  }
+  recordVulnerabilitySuccess("history", run.feedId);
   return { result, run };
 };
 
