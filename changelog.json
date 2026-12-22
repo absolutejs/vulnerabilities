@@ -20,6 +20,14 @@
 						"VULNERABILITY_FAILURE",
 						"watchVulnerabilityCalls"
 					]
+				},
+				{
+					"kind": "added",
+					"summary": "New check vulnerability_worker (series worker, degraded) for @absolutejs/vulnerabilities-worker's own stores: feed leases, inventory, findings, VEX, remediation and risk",
+					"symbols": [
+						"createVulnerabilityHealthChecks",
+						"VulnerabilityHealthCheckName"
+					]
 				}
 			],
 			"date": "2026-12-22",

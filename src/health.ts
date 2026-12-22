@@ -53,7 +53,8 @@ export type VulnerabilityHealthCheckName =
   | "vulnerability_feed_history"
   | "vulnerability_feed_freshness"
   | "vulnerability_scanner"
-  | "vulnerability_database";
+  | "vulnerability_database"
+  | "vulnerability_worker";
 
 export type VulnerabilityHealthOptions = {
   /** Read each feed's stored snapshot and fail one older than its limit
@@ -384,6 +385,23 @@ export const createVulnerabilityHealthChecks = (
     {
       failed: "Updating the scanner database failed",
       working: "The scanner database updates",
+    },
+  );
+
+  /* @absolutejs/vulnerabilities-worker records its own stores here: feed
+   * leases, inventory, findings, VEX, remediation and risk. */
+  part(
+    "vulnerability_worker",
+    "worker",
+    {
+      impact: "degraded",
+      summary:
+        "The intelligence worker's stores keep failing (feed leases, inventory, findings, VEX, remediation, risk), so findings stop updating.",
+      title: "Vulnerability intelligence worker",
+    },
+    {
+      failed: "A vulnerability worker store failed",
+      working: "The vulnerability worker's stores answer",
     },
   );
 

@@ -73,6 +73,7 @@ describe("vulnerability health", () => {
       "vulnerability_feed_history",
       "vulnerability_scanner",
       "vulnerability_database",
+      "vulnerability_worker",
     ]);
   });
 

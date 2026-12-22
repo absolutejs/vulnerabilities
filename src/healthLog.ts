@@ -5,7 +5,8 @@ export type VulnerabilityHealthSeries =
   | "feeds"
   | "history"
   | "scanner"
-  | "store";
+  | "store"
+  | "worker";
 
 export type VulnerabilityFailureKind =
   | "busy"

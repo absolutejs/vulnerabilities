@@ -7,6 +7,7 @@ import {
   vulnerabilityFailure,
   vulnerabilityFailureKind,
   vulnerabilityHealthEvents,
+  watchVulnerabilityCalls,
 } from "../src/health";
 
 afterEach(() => clearVulnerabilityHealthLog());
@@ -99,4 +100,26 @@ test("a missing scanner fails the scanner check at once", async () => {
   const result = await check?.check();
   expect(result?.status).toBe("fail");
   expect(result?.message).toContain("missing or set up wrong");
+});
+
+test("worker stores are judged by vulnerability_worker", async () => {
+  const leases = watchVulnerabilityCalls(
+    "worker",
+    {
+      acquire: async () => {
+        throw Object.assign(new Error("permission denied for table"), {
+          code: "42501",
+        });
+      },
+    },
+    { prefix: "leases." },
+  );
+  for (let attempt = 0; attempt < 3; attempt += 1)
+    await expect(leases.acquire()).rejects.toThrow();
+  const check = createVulnerabilityHealthChecks({ graceMs: 0 }).find(
+    (entry) => entry.name === "vulnerability_worker",
+  );
+  const result = await check?.check();
+  expect(result?.status).toBe("fail");
+  expect(result?.observed?.failing).toEqual(["leases.acquire"]);
 });
