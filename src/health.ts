@@ -31,7 +31,20 @@ import {
 
 export {
   clearVulnerabilityHealthLog,
+  recordVulnerabilityCall,
+  recordVulnerabilityFailure,
+  recordVulnerabilityProblem,
+  recordVulnerabilitySuccess,
+  VULNERABILITY_FAILURE,
+  vulnerabilityCounts,
+  vulnerabilityFailure,
+  vulnerabilityFailureKind,
+  vulnerabilityHealthEvents,
+  watchVulnerabilityCalls,
+  type VulnerabilityFailureKind,
   type VulnerabilityHealthEvent,
+  type VulnerabilityHealthSeries,
+  type VulnerabilityWatchOptions,
 } from "./healthLog";
 
 export type VulnerabilityHealthCheckName =
@@ -79,12 +92,14 @@ const ATTEMPTS_TO_JUDGE = 5;
 
 /* Refused credentials or missing tables stop everything until fixed. */
 const LASTING: readonly VulnerabilityHealthEvent["kind"][] = [
+  "configuration",
   "credentials",
   "schema",
 ];
 const REASONS: Partial<Record<VulnerabilityFailureKind, string>> = {
   invalid: ": it returns values it can't use",
   busy: ": it is rate limiting or out of capacity",
+  configuration: ": it is missing or set up wrong",
   conflict: ": writes keep colliding",
   credentials: ": it refuses the app's credentials",
   down: ": it can't be reached",

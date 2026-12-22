@@ -6,6 +6,29 @@
 			"changes": [
 				{
 					"kind": "fixed",
+					"summary": "Failures classify fully: AggregateError causes, full/read-only/refused disks, Grype's network words, a Grype killed by its timeout, and a missing Grype binary (new lasting kind configuration); a report Grype can't make sense of reads invalid",
+					"symbols": [
+						"vulnerabilityFailureKind",
+						"createVulnerabilityHealthChecks"
+					]
+				},
+				{
+					"kind": "added",
+					"summary": "/health exports the recorders, watchVulnerabilityCalls, vulnerabilityFailureKind and a vulnerabilityFailure(kind, message) hint for feed adapters and stores",
+					"symbols": [
+						"vulnerabilityFailure",
+						"VULNERABILITY_FAILURE",
+						"watchVulnerabilityCalls"
+					]
+				}
+			],
+			"date": "2026-12-22",
+			"version": "0.17.11"
+		},
+		{
+			"changes": [
+				{
+					"kind": "fixed",
 					"summary": "Health files a response the client calls invalid as \"invalid\" again: the classifier's word boundaries had been written as backspace characters, so that pattern never matched and such failures counted as generic errors"
 				}
 			],

@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/vulnerabilities",
-  "version": "0.17.10",
+  "version": "0.17.11",
   "description": "Scanner-neutral vulnerability normalization, policy gates, host inventory, and audit-ready evidence for AbsoluteJS applications.",
   "type": "module",
   "license": "BUSL-1.1",
@@ -80,11 +80,12 @@
   ],
   "scripts": {
     "format": "prettier --write \"./**/*.{ts,json,md}\"",
+    "format:check": "prettier --check \"./**/*.{ts,json,md}\"",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "build": "rm -rf dist && bun build --root src src/index.ts src/health.ts src/host.ts src/sbom.ts src/intelligence-snapshot.ts src/evidence-bundle.ts src/evidence-transparency.ts src/evidence-witness.ts src/evidence-cli.ts src/scan.ts src/project/cli.ts src/manifest.ts --outdir dist --target=bun --external @absolutejs/health --external @absolutejs/manifest --external typebox --external 'typebox/*' && tsc -p tsconfig.build.json && absolute-manifest emit",
     "verify-package": "absolute-manifest verify-package",
-    "check:package": "bun run format && bun run typecheck && bun run test && bun run verify-package && bun run build && absolute-changelog check",
+    "check:package": "bun run format:check && bun run typecheck && bun run test && bun run verify-package && bun run build && absolute-changelog check",
     "prepublishOnly": "bun run check:package"
   },
   "keywords": [

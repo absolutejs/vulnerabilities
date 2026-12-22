@@ -9,6 +9,7 @@ export type VulnerabilityHealthSeries =
 
 export type VulnerabilityFailureKind =
   | "busy"
+  | "configuration"
   | "conflict"
   | "credentials"
   | "down"
@@ -138,17 +139,71 @@ const read = (value: unknown, name: string): unknown =>
   value instanceof Object ? Reflect.get(value, name) : undefined;
 
 const MAX_CAUSES = 5;
+/* The error, its causes, and the errors an AggregateError holds (a fetch to
+ * a host with several addresses fails with one per address). */
 const causesOf = (error: unknown) => {
   const chain: unknown[] = [];
-  for (
-    let link = error;
-    link instanceof Object &&
-    chain.length < MAX_CAUSES &&
-    !chain.includes(link);
-    link = read(link, "cause")
-  )
+  const pending: unknown[] = [error];
+  while (pending.length > 0 && chain.length < MAX_CAUSES) {
+    const link = pending.shift();
+    if (!(link instanceof Object) || chain.includes(link)) continue;
     chain.push(link);
+    const held = read(link, "errors");
+    if (Array.isArray(held)) pending.push(...held);
+    pending.push(read(link, "cause"));
+  }
   return chain;
+};
+
+const FAILURE_KINDS: ReadonlySet<string> = new Set<VulnerabilityFailureKind>([
+  "busy",
+  "configuration",
+  "conflict",
+  "credentials",
+  "down",
+  "error",
+  "full",
+  "invalid",
+  "permission",
+  "readonly",
+  "rejected",
+  "schema",
+  "timeout",
+]);
+
+/** The property an error carries to say what kind of failure it is. */
+export const VULNERABILITY_FAILURE = "vulnerabilityFailure";
+
+/** An error that says what kind of failure it is, for feed adapters and
+ *  stores whose own errors would otherwise read as plain errors:
+ *  `throw vulnerabilityFailure("invalid", "OSV returned misaligned results")`. */
+export const vulnerabilityFailure = (
+  kind: VulnerabilityFailureKind,
+  message: string,
+  options: { cause?: unknown; name?: string; status?: number } = {},
+) => {
+  const error = new Error(
+    message,
+    options.cause === undefined ? undefined : { cause: options.cause },
+  );
+  if (options.name) error.name = options.name;
+  return Object.assign(error, {
+    [VULNERABILITY_FAILURE]: kind,
+    ...(options.status === undefined ? {} : { status: options.status }),
+  });
+};
+
+/* Operating-system error codes: a full or read-only disk, a refused path. */
+const SYSTEM_CODES: Readonly<Record<string, VulnerabilityFailureKind>> = {
+  EACCES: "permission",
+  EDQUOT: "full",
+  EMFILE: "busy",
+  ENFILE: "busy",
+  ENOMEM: "busy",
+  ENOSPC: "full",
+  EPERM: "permission",
+  EROFS: "readonly",
+  ERR_CHILD_PROCESS_STDIO_MAXBUFFER: "invalid",
 };
 
 const statusOf = (error: unknown) => {
@@ -182,9 +237,26 @@ const SQL_STATES: ReadonlyArray<[RegExp, VulnerabilityFailureKind]> = [
 ];
 
 const kindOf = (error: unknown): VulnerabilityFailureKind => {
+  const hinted = read(error, VULNERABILITY_FAILURE);
+  if (typeof hinted === "string" && FAILURE_KINDS.has(hinted))
+    return hinted as VulnerabilityFailureKind;
   const state = sqlStateOf(error);
   const known = state && SQL_STATES.find(([pattern]) => pattern.test(state));
   if (known) return known[1];
+  /* A child process the timeout killed (Grype) says only "Command failed". */
+  if (read(error, "killed") === true && read(error, "signal") === "SIGTERM")
+    return "timeout";
+  const code = read(error, "code");
+  const system = typeof code === "string" ? SYSTEM_CODES[code] : undefined;
+  if (system) return system;
+  /* A program that isn't installed (Grype), not a missing input file. */
+  const syscall = read(error, "syscall");
+  if (
+    code === "ENOENT" &&
+    typeof syscall === "string" &&
+    syscall.startsWith("spawn")
+  )
+    return "configuration";
   const text = [
     read(error, "name"),
     read(error, "code"),
@@ -194,14 +266,14 @@ const kindOf = (error: unknown): VulnerabilityFailureKind => {
     .join(" ");
   const status = statusOf(error);
   if (
-    /TimeoutError|ETIMEDOUT|timed? ?out/iu.test(text) ||
+    /TimeoutError|ETIMEDOUT|timed? ?out|deadline exceeded/iu.test(text) ||
     status === 408 ||
     status === 504
   )
     return "timeout";
   if (
     (status >= 500 && status < 600) ||
-    /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EPIPE|fetch failed|unable to connect|Connection terminated|connection closed/iu.test(
+    /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EPIPE|fetch failed|unable to connect|Connection terminated|connection closed|connection refused|connection reset|no such host|network is unreachable/iu.test(
       text,
     )
   )
@@ -216,6 +288,9 @@ const kindOf = (error: unknown): VulnerabilityFailureKind => {
     return "credentials";
   if (status === 429) return "busy";
   if (status >= 400 && status < 500) return "rejected";
+  if (/no space left on device|disk quota exceeded/iu.test(text)) return "full";
+  if (/permission denied/iu.test(text)) return "permission";
+  if (/read-only file system/iu.test(text)) return "readonly";
   if (/SyntaxError|\binvalid\b[^.]*\bresponse\b/iu.test(text)) return "invalid";
   return "error";
 };
@@ -269,6 +344,7 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
  * out of capacity, as opposed to answering "no". */
 const INFRASTRUCTURE: ReadonlySet<VulnerabilityFailureKind> = new Set([
   "busy",
+  "configuration",
   "credentials",
   "down",
   "full",
