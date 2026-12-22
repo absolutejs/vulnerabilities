@@ -165,6 +165,10 @@ export const isFeedFresh = (input: {
  *  waiting (10 minutes). A full OSV or NVD download fits well inside it. */
 export const DEFAULT_FEED_TIMEOUT_MS = 10 * 60_000;
 
+/** How long a snapshot store or sync history call may take before the sync
+ *  stops waiting (1 minute). */
+export const DEFAULT_FEED_STORE_TIMEOUT_MS = 60_000;
+
 class FeedStoreError extends Error {}
 
 /* Stop waiting when the signal fires, even for an adapter that ignores it:
@@ -184,6 +188,13 @@ const untilAborted = <Value>(work: Promise<Value>, signal: AbortSignal) =>
       .finally(() => signal.removeEventListener("abort", stop));
   });
 
+/* A store call that never answers used to hold the sync forever, with
+ * nothing recorded; it now fails as a timeout. */
+const bounded = <Value>(
+  work: () => Promise<Value> | Value,
+  timeoutMs: number,
+) => untilAborted(Promise.resolve().then(work), AbortSignal.timeout(timeoutMs));
+
 export const syncFeed = async <T>(input: {
   adapter: FeedAdapter<T>;
   maxStaleMs: number;
@@ -193,11 +204,18 @@ export const syncFeed = async <T>(input: {
   /** How long the adapter may take to answer. Default
    *  `DEFAULT_FEED_TIMEOUT_MS`. */
   timeoutMs?: number;
+  /** How long each snapshot store call may take. Default
+   *  `DEFAULT_FEED_STORE_TIMEOUT_MS`. */
+  storeTimeoutMs?: number;
 }): Promise<FeedSyncResult<T>> => {
   const descriptor = normalizeFeedDescriptor(input.adapter.descriptor);
+  const storeTimeoutMs = input.storeTimeoutMs ?? DEFAULT_FEED_STORE_TIMEOUT_MS;
   let previous: FeedSnapshot<T> | null;
   try {
-    previous = await input.store.load(descriptor.id);
+    previous = await bounded(
+      () => input.store.load(descriptor.id),
+      storeTimeoutMs,
+    );
   } catch (error) {
     recordVulnerabilityFailure("store", descriptor.id, error);
     throw error;
@@ -205,7 +223,7 @@ export const syncFeed = async <T>(input: {
   recordVulnerabilitySuccess("store", descriptor.id);
   const save = async (snapshot: FeedSnapshot<T>) => {
     try {
-      await input.store.save(snapshot);
+      await bounded(() => input.store.save(snapshot), storeTimeoutMs);
     } catch (error) {
       recordVulnerabilityFailure("store", descriptor.id, error);
       throw new FeedStoreError(
@@ -302,6 +320,9 @@ export const syncFeedRecorded = async <T>(input: {
   signal?: AbortSignal;
   store: FeedSnapshotStore<T>;
   timeoutMs?: number;
+  /** How long each snapshot store and history call may take. Default
+   *  `DEFAULT_FEED_STORE_TIMEOUT_MS`. */
+  storeTimeoutMs?: number;
 }) => {
   const clock = input.clock ?? (() => new Date());
   const startedAt = clock().toISOString();
@@ -312,6 +333,9 @@ export const syncFeedRecorded = async <T>(input: {
     ...(input.signal ? { signal: input.signal } : {}),
     store: input.store,
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+    ...(input.storeTimeoutMs === undefined
+      ? {}
+      : { storeTimeoutMs: input.storeTimeoutMs }),
   });
   const run: FeedSyncRun = {
     completedAt: clock().toISOString(),
@@ -324,7 +348,10 @@ export const syncFeedRecorded = async <T>(input: {
     status: result.status,
   };
   try {
-    await input.history.append(run);
+    await bounded(
+      () => input.history.append(run),
+      input.storeTimeoutMs ?? DEFAULT_FEED_STORE_TIMEOUT_MS,
+    );
   } catch (error) {
     recordVulnerabilityFailure("history", run.feedId, error);
     throw error;

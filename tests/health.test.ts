@@ -15,6 +15,7 @@ import {
 import {
   clearVulnerabilityHealthLog,
   createVulnerabilityHealthChecks,
+  vulnerabilityHealthEvents,
   type VulnerabilityHealthCheckName,
   type VulnerabilityHealthOptions,
 } from "../src/health";
@@ -97,6 +98,49 @@ describe("vulnerability health", () => {
       observed: { failing: ["fixture"] },
       status: "fail",
     });
+  });
+
+  test("a snapshot store or history that never answers times out instead of hanging", async () => {
+    const adapter: FeedAdapter<Fixture> = {
+      descriptor,
+      fetch: async () => ({
+        cursor: emptyFeedCursor(),
+        fetchedAt: new Date().toISOString(),
+        records: [],
+        replaceAll: true,
+        revision: "1",
+        status: "updated",
+      }),
+    };
+    const hungStore: FeedSnapshotStore<Fixture> = {
+      load: () => new Promise(() => {}),
+      save: async () => {},
+    };
+    for (let index = 0; index < 3; index += 1)
+      await expect(
+        syncFeed({
+          adapter,
+          maxStaleMs: 60_000,
+          store: hungStore,
+          storeTimeoutMs: 5,
+        }),
+      ).rejects.toThrow();
+    expect(await run("vulnerability_feed_store")).toMatchObject({
+      message: expect.stringContaining("doesn't answer in time"),
+      status: "fail",
+    });
+    await expect(
+      syncFeedRecorded({
+        adapter,
+        history: { append: () => new Promise(() => {}), list: async () => [] },
+        maxStaleMs: 60_000,
+        store: createMemoryFeedStore<Fixture>(),
+        storeTimeoutMs: 5,
+      }),
+    ).rejects.toThrow();
+    expect(
+      vulnerabilityHealthEvents("history").map((event) => event.kind),
+    ).toEqual(["timeout"]);
   });
 
   test("a failing snapshot store is the store's failure, not the feed's", async () => {

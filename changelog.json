@@ -6,6 +6,28 @@
 			"changes": [
 				{
 					"kind": "fixed",
+					"summary": "An HTTP status decides a failure's kind before its message words, so 'fetch failed with HTTP 429' reads busy, not down",
+					"symbols": [
+						"vulnerabilityFailureKind"
+					]
+				},
+				{
+					"kind": "fixed",
+					"summary": "syncFeed and syncFeedRecorded bound each snapshot store and sync history call (storeTimeoutMs, default DEFAULT_FEED_STORE_TIMEOUT_MS = 1 minute); a hung store used to hold the sync forever with nothing recorded",
+					"symbols": [
+						"syncFeed",
+						"syncFeedRecorded",
+						"DEFAULT_FEED_STORE_TIMEOUT_MS"
+					]
+				}
+			],
+			"date": "2026-12-22",
+			"version": "0.17.12"
+		},
+		{
+			"changes": [
+				{
+					"kind": "fixed",
 					"summary": "Failures classify fully: AggregateError causes, full/read-only/refused disks, Grype's network words, a Grype killed by its timeout, and a missing Grype binary (new lasting kind configuration); a report Grype can't make sense of reads invalid",
 					"symbols": [
 						"vulnerabilityFailureKind",

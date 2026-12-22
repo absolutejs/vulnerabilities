@@ -265,30 +265,28 @@ const kindOf = (error: unknown): VulnerabilityFailureKind => {
   ]
     .filter((part) => typeof part === "string")
     .join(" ");
+  /* A status is the server's own answer: it decides before any words, so
+   * "fetch failed with HTTP 429" is busy, not a refused connection. */
   const status = statusOf(error);
-  if (
-    /TimeoutError|ETIMEDOUT|timed? ?out|deadline exceeded/iu.test(text) ||
-    status === 408 ||
-    status === 504
-  )
+  if (status === 408 || status === 504) return "timeout";
+  if (status === 401 || status === 403) return "credentials";
+  if (status === 429) return "busy";
+  if (status >= 500 && status < 600) return "down";
+  if (status >= 400 && status < 500) return "rejected";
+  if (/TimeoutError|ETIMEDOUT|timed? ?out|deadline exceeded/iu.test(text))
     return "timeout";
   if (
-    (status >= 500 && status < 600) ||
     /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EPIPE|fetch failed|unable to connect|Connection terminated|connection closed|connection refused|connection reset|no such host|network is unreachable/iu.test(
       text,
     )
   )
     return "down";
   if (
-    status === 401 ||
-    status === 403 ||
     /unauthori[sz]ed|forbidden|invalid api key|password authentication failed|AUTHENTICATIONFAILED/iu.test(
       text,
     )
   )
     return "credentials";
-  if (status === 429) return "busy";
-  if (status >= 400 && status < 500) return "rejected";
   if (/no space left on device|disk quota exceeded/iu.test(text)) return "full";
   if (/permission denied/iu.test(text)) return "permission";
   if (/read-only file system/iu.test(text)) return "readonly";
