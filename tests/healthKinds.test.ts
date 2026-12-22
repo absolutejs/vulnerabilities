@@ -61,6 +61,21 @@ describe("vulnerabilityFailureKind", () => {
     ).toBe("error");
   });
 
+  test("a status decides before the words in the message", () => {
+    const http = (status: number) =>
+      vulnerabilityFailureKind(
+        coded(`CISA KEV fetch failed with HTTP ${status}`, { status }),
+      );
+    expect(http(429)).toBe("busy");
+    expect(http(403)).toBe("credentials");
+    expect(http(404)).toBe("rejected");
+    expect(http(503)).toBe("down");
+    // Without a status, the words still decide.
+    expect(vulnerabilityFailureKind(new TypeError("fetch failed"))).toBe(
+      "down",
+    );
+  });
+
   test("a child process killed by its timeout reads as a timeout", () => {
     expect(
       vulnerabilityFailureKind(
