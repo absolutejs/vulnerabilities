@@ -460,21 +460,35 @@ const hardcodedEmailChecks = (context: FileContext) => {
   if (exposure !== "source") return [];
   const constants = namesIn(context.text, EMAIL_CONSTANT);
   const lists = namesIn(context.text, EMAIL_LIST);
-  const constantUse = constants.map((name) => new RegExp(String.raw`(?:^|[^\w$])${escapeName(name)}(?![\w$])`));
-  const listUse = lists.map((name) => new RegExp(String.raw`(?:^|[^\w$])${escapeName(name)}\s*\.\s*(?:includes|has|indexOf|some)\s*\(`));
+  const constantUse = constants.map(
+    (name) => new RegExp(String.raw`(?:^|[^\w$])${escapeName(name)}(?![\w$])`),
+  );
+  const listUse = lists.map(
+    (name) =>
+      new RegExp(
+        String.raw`(?:^|[^\w$])${escapeName(name)}\s*\.\s*(?:includes|has|indexOf|some)\s*\(`,
+      ),
+  );
 
   return context.text.split("\n").flatMap((raw, index) => {
     if (COMMENT_LINE.test(raw)) return [];
     const code = raw.replace(EMAIL_LITERAL, '""');
     // The account's email, not just the constant's own name.
-    const withoutNames = [...constants, ...lists].reduce((line, name) => line.split(name).join(""), code);
+    const withoutNames = [...constants, ...lists].reduce(
+      (line, name) => line.split(name).join(""),
+      code,
+    );
     if (!NAMES_EMAIL.test(withoutNames)) return [];
-    const compared = COMPARES.test(code) && (EMAIL_LITERAL.test(raw) || constantUse.some((use) => use.test(code)));
+    const compared =
+      COMPARES.test(code) &&
+      (EMAIL_LITERAL.test(raw) || constantUse.some((use) => use.test(code)));
     EMAIL_LITERAL.lastIndex = 0;
     const listed = listUse.some((use) => use.test(code));
     if (!compared && !listed) return [];
 
-    return [hardcodedEmailFinding(context, raw.trim().slice(0, 120), index + 1)];
+    return [
+      hardcodedEmailFinding(context, raw.trim().slice(0, 120), index + 1),
+    ];
   });
 };
 

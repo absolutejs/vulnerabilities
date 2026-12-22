@@ -267,6 +267,7 @@ createVulnerabilityHealthChecks({
 | `vulnerability_feed_freshness` | With `freshness`: a feed's stored snapshot is missing or older than its limit.    |
 | `vulnerability_scanner`        | Grype scans keep failing: missing, timing out, unusable database, invalid report. |
 | `vulnerability_database`       | Grype keeps failing to update its database (degraded).                            |
+| `vulnerability_worker`         | `@absolutejs/vulnerabilities-worker`'s stores keep failing (degraded).            |
 
 `syncFeed` now stops waiting for an adapter after `timeoutMs` (default 10
 minutes), even one that ignores its signal, and

@@ -31,7 +31,20 @@ import {
 
 export {
   clearVulnerabilityHealthLog,
+  recordVulnerabilityCall,
+  recordVulnerabilityFailure,
+  recordVulnerabilityProblem,
+  recordVulnerabilitySuccess,
+  VULNERABILITY_FAILURE,
+  vulnerabilityCounts,
+  vulnerabilityFailure,
+  vulnerabilityFailureKind,
+  vulnerabilityHealthEvents,
+  watchVulnerabilityCalls,
+  type VulnerabilityFailureKind,
   type VulnerabilityHealthEvent,
+  type VulnerabilityHealthSeries,
+  type VulnerabilityWatchOptions,
 } from "./healthLog";
 
 export type VulnerabilityHealthCheckName =
@@ -40,7 +53,8 @@ export type VulnerabilityHealthCheckName =
   | "vulnerability_feed_history"
   | "vulnerability_feed_freshness"
   | "vulnerability_scanner"
-  | "vulnerability_database";
+  | "vulnerability_database"
+  | "vulnerability_worker";
 
 export type VulnerabilityHealthOptions = {
   /** Read each feed's stored snapshot and fail one older than its limit
@@ -79,12 +93,14 @@ const ATTEMPTS_TO_JUDGE = 5;
 
 /* Refused credentials or missing tables stop everything until fixed. */
 const LASTING: readonly VulnerabilityHealthEvent["kind"][] = [
+  "configuration",
   "credentials",
   "schema",
 ];
 const REASONS: Partial<Record<VulnerabilityFailureKind, string>> = {
   invalid: ": it returns values it can't use",
   busy: ": it is rate limiting or out of capacity",
+  configuration: ": it is missing or set up wrong",
   conflict: ": writes keep colliding",
   credentials: ": it refuses the app's credentials",
   down: ": it can't be reached",
@@ -369,6 +385,23 @@ export const createVulnerabilityHealthChecks = (
     {
       failed: "Updating the scanner database failed",
       working: "The scanner database updates",
+    },
+  );
+
+  /* @absolutejs/vulnerabilities-worker records its own stores here: feed
+   * leases, inventory, findings, VEX, remediation and risk. */
+  part(
+    "vulnerability_worker",
+    "worker",
+    {
+      impact: "degraded",
+      summary:
+        "The intelligence worker's stores keep failing (feed leases, inventory, findings, VEX, remediation, risk), so findings stop updating.",
+      title: "Vulnerability intelligence worker",
+    },
+    {
+      failed: "A vulnerability worker store failed",
+      working: "The vulnerability worker's stores answer",
     },
   );
 

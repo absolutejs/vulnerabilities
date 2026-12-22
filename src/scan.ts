@@ -228,6 +228,8 @@ async function scanAdvisories(
   let file = scope === "image" ? "image" : "lockfile";
   let checked = 0;
   let detail = "Install Grype and run grype db update, then retry.";
+  /* Once Grype has answered, a failure is its report's fault. */
+  let reported = false;
   try {
     directory = await mkdtemp(join(tmpdir(), "absolute-scan-"));
     let target: string;
@@ -311,6 +313,7 @@ async function scanAdvisories(
       throw updateFailure;
     });
     detail = "Grype returned an invalid or incomplete report.";
+    reported = true;
     const report = object(JSON.parse(result.stdout));
     const descriptor = object(report.descriptor);
     const scannerVersion = required(descriptor.version);
@@ -335,7 +338,8 @@ async function scanAdvisories(
         : file,
     });
   } catch (error) {
-    recordVulnerabilityFailure("scanner", scope, error);
+    if (reported) recordVulnerabilityProblem("scanner", scope, "invalid");
+    else recordVulnerabilityFailure("scanner", scope, error);
     checks.push({
       name: scope,
       checked,
