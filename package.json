@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/vulnerabilities",
-  "version": "0.17.12",
+  "version": "0.17.13",
   "description": "Scanner-neutral vulnerability normalization, policy gates, host inventory, and audit-ready evidence for AbsoluteJS applications.",
   "type": "module",
   "license": "BUSL-1.1",
@@ -22,7 +22,9 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "absolutejs": {
-    "manifestContract": 2
+    "manifestContract": 2,
+    "doctorContract": 1,
+    "doctorHostChecks": true
   },
   "exports": {
     ".": {
@@ -69,14 +71,16 @@
     "./scan/cli": {
       "types": "./dist/project/cli.d.ts",
       "import": "./dist/project/cli.js"
-    }
+    },
+    "./diagnostics": "./diagnostics.mjs"
   },
   "files": [
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
     "changelog.json",
-    "dist"
+    "dist",
+    "diagnostics.mjs"
   ],
   "scripts": {
     "format": "prettier --write \"./**/*.{ts,json,md}\"",
