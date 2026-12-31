@@ -284,6 +284,76 @@ esac
   expect(timed.complete).toBe(true);
 });
 
+test("a scan that may not wait reads a recent database while the update carries on", async () => {
+  const root = await fixture();
+  await writeFile(
+    join(root, "bun.lock"),
+    '{"lockfileVersion":1,"workspaces":{"":{}},"packages":{"a":["a@1.0.0"]}}',
+  );
+  const grype = join(root, "grype");
+  const log = join(root, "calls.log");
+  const built = join(root, "built");
+  const NEW = "2999-01-01T00:00:00Z";
+  // The update takes a second, reads its own configuration at the end, and
+  // installs a new database. The scan reports whichever is installed.
+  await writeFile(
+    grype,
+    `#!/bin/sh
+case "$*" in
+  *"db update"*) echo "update" >> "${log}"; sleep 1; cat "$2" > /dev/null || exit 1; [ -f "${root}/update-fails" ] && { echo "connection reset" >&2; exit 1; }; echo "${NEW}" > "${built}"; echo "updated" >> "${log}" ;;
+  *) echo "scan" >> "${log}"; [ -f "${built}" ] || { echo "no database" >&2; exit 1; }; echo '{"matches":[],"descriptor":{"version":"0.110.0","db":{"status":{"valid":true,"built":"'"$(cat "${built}")"'"}}}}' ;;
+esac
+`,
+  );
+  await chmod(grype, 0o755);
+  const run = async () => {
+    await rm(log, { force: true });
+    const report = await scanProject({
+      root,
+      grype,
+      only: "dependencies",
+      databaseUpdateWaitMs: 50,
+    });
+
+    return {
+      calls: (await Bun.file(log).text()).trim().split("\n"),
+      check: report.checks[0],
+    };
+  };
+  const daysAgo = (days: number) =>
+    new Date(Date.now() - days * 24 * 60 * 60_000).toISOString();
+
+  // Built yesterday: read at once. The update still ends, for the next scan.
+  const yesterday = daysAgo(1);
+  await writeFile(built, yesterday);
+  const recent = await run();
+  expect(recent.check).toMatchObject({
+    complete: true,
+    databaseBuilt: yesterday,
+  });
+  expect(recent.calls).toEqual(["update", "scan"]);
+  await Bun.sleep(1_500);
+  expect((await Bun.file(built).text()).trim()).toBe(NEW);
+
+  // Three days old, or not there at all: the scan waits for the new one.
+  await writeFile(built, daysAgo(3));
+  const waited = ["update", "scan", "updated", "scan"];
+  const old = await run();
+  expect(old.check).toMatchObject({ complete: true, databaseBuilt: NEW });
+  expect(old.calls).toEqual(waited);
+  await rm(built);
+  const missing = await run();
+  expect(missing.check).toMatchObject({ complete: true, databaseBuilt: NEW });
+  expect(missing.calls).toEqual(waited);
+
+  // Nothing installed and the update fails: the scan did not happen.
+  await rm(built);
+  await writeFile(join(root, "update-fails"), "");
+  const failed = await run();
+  expect(failed.check?.complete).toBe(false);
+  expect(failed.check?.detail).toContain("connection reset");
+});
+
 test("a text file of several MB (a generated index, an SVG with an embedded image) is read, not left out", async () => {
   const root = await fixture();
   await writeFile(

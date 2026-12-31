@@ -237,6 +237,8 @@ Run `absolute scan` at a project root to check source exposure and the exact ver
 
 The dependency check resolves registry packages including transitive and development dependencies, identifies local Bun workspaces separately, and matches package URLs against Grype's advisory database. Install Grype and run `grype db update` before using `--offline`. Missing tools, stale data, unreadable files, unsupported lockfiles and unidentified package versions produce an incomplete result. Source text and package lists stay local during dependency matching.
 
+Each scan first updates Grype's database. A new one comes out about daily and can take minutes to install. In a server where someone is waiting, `scanProject({ databaseUpdateWaitMs: 5_000 })` waits that long and then reads the installed database while the update carries on for the next scan. A database that is missing or more than two days old is always waited for.
+
 ```sh
 absolute scan --path ./shop
 absolute scan --json --offline
