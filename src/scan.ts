@@ -117,6 +117,11 @@ export type ScanOptions = {
    *  database before scanning (default 15 minutes). The scan itself keeps
    *  its own, shorter limit. */
   databaseUpdateTimeoutMs?: number;
+  /** How long a scan waits for that update before it reads the database
+   *  already installed; the update carries on for the next scan. Without
+   *  it a scan always waits. An installed database that is missing or more
+   *  than two days old is never read this way: the scan waits then too. */
+  databaseUpdateWaitMs?: number;
 };
 
 const SCAN_TIMEOUT_MS = 180_000;
@@ -130,29 +135,81 @@ const DATABASE_UPDATE_TIMEOUT_MS = 15 * 60_000;
  * for it instead of starting their own. */
 const databaseUpdates = new Map<string, Promise<void>>();
 
+/* A new database comes out about daily, so one this old has missed at least
+ * one: new advisories matter more than the wait. */
+const RECENT_DATABASE_MS = 2 * 24 * 60 * 60_000;
+
+/* The update keeps its own configuration file: it can outlive the scan that
+ * started it, and that scan's directory. */
+const runDatabaseUpdate = async (
+  grype: string,
+  env: NodeJS.ProcessEnv,
+  timeout: number,
+) => {
+  const directory = await mkdtemp(join(tmpdir(), "absolute-scan-update-"));
+  try {
+    const config = join(directory, "scanner.yaml");
+    await writeFile(config, "{}\n", { mode: 0o600 });
+    await execute(grype, ["--config", config, "-q", "db", "update"], {
+      env,
+      timeout,
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(
+      () => undefined,
+    );
+  }
+};
+
 const updateDatabase = (
   grype: string,
-  config: string,
   env: NodeJS.ProcessEnv,
   timeout: number,
 ) => {
   const key = `${grype}\0${env.GRYPE_DB_CACHE_DIR ?? ""}`;
   const running = databaseUpdates.get(key);
   if (running) return running;
-  const update = execute(grype, ["--config", config, "-q", "db", "update"], {
-    env,
-    timeout,
-  })
-    .then(() => undefined)
-    .finally(() => databaseUpdates.delete(key));
+  const update = runDatabaseUpdate(grype, env, timeout).finally(() =>
+    databaseUpdates.delete(key),
+  );
   databaseUpdates.set(key, update);
 
   return update;
+};
+/* Whether the work ended within the wait. Without a wait, once it ends. */
+const endsWithin = async (work: Promise<unknown>, waitMs?: number) => {
+  if (waitMs === undefined) return work.then(() => true);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), waitMs);
+  });
+
+  return Promise.race([work.then(() => true), waited]).finally(() =>
+    clearTimeout(timer),
+  );
 };
 const object = (v: unknown): Record<string, unknown> => {
   if (!v || typeof v !== "object" || Array.isArray(v))
     throw new Error("Malformed scanner output");
   return Object.fromEntries(Object.entries(v));
+};
+/* The database a Grype report was made with, or undefined when the report
+ * does not vouch for it. */
+const reportDatabase = (descriptor: Record<string, unknown>) => {
+  const db = object(descriptor.db);
+  const status =
+    db.status && typeof db.status === "object" ? object(db.status) : db;
+
+  return status.valid === true && typeof status.built === "string"
+    ? status.built
+    : undefined;
+};
+const usesRecentDatabase = (output: string) => {
+  const built = reportDatabase(object(object(JSON.parse(output)).descriptor));
+
+  return (
+    built !== undefined && Date.now() - Date.parse(built) <= RECENT_DATABASE_MS
+  );
 };
 const required = (v: unknown) => {
   if (typeof v !== "string" || !v.trim())
@@ -284,47 +341,51 @@ async function scanAdvisories(
      * installed may still be fresh enough, and the scan says if it is not.
      * If the scan then fails, the update's failure is what to read. */
     let updateFailure: unknown = null;
-    if (!options.offline)
-      await updateDatabase(
-        grype,
-        config,
-        env,
-        options.databaseUpdateTimeoutMs ?? DATABASE_UPDATE_TIMEOUT_MS,
-      ).then(
-        () => recordVulnerabilitySuccess("database", "grype"),
-        (error: unknown) => {
-          updateFailure = error;
-          recordVulnerabilityFailure("database", "grype", error);
-        },
-      );
-    const result = await execute(
-      grype,
-      ["--config", config, "-q", "-o", "json", target],
-      {
+    const update = options.offline
+      ? Promise.resolve()
+      : updateDatabase(
+          grype,
+          env,
+          options.databaseUpdateTimeoutMs ?? DATABASE_UPDATE_TIMEOUT_MS,
+        ).then(
+          () => recordVulnerabilitySuccess("database", "grype"),
+          (error: unknown) => {
+            updateFailure = error;
+            recordVulnerabilityFailure("database", "grype", error);
+          },
+        );
+    const scan = () =>
+      execute(grype, ["--config", config, "-q", "-o", "json", target], {
         cwd: directory,
         timeout: SCAN_TIMEOUT_MS,
         maxBuffer: 96 * 1024 * 1024,
         env: { ...env, GRYPE_DB_AUTO_UPDATE: "false" },
-      },
-    ).catch((error: unknown) => {
-      if (updateFailure === null) throw error;
-      detail =
-        "Grype could not update its vulnerability database, and the one installed could not be used.";
-      throw updateFailure;
-    });
+      }).then(({ stdout }) => stdout);
+    /* While the update runs, what is installed may do. It may also be
+     * missing, too old, or swapped out under the scan: then the update is
+     * waited for after all, and the scan runs on what it brought. */
+    const early = (await endsWithin(update, options.databaseUpdateWaitMs))
+      ? null
+      : await scan()
+          .then((output) => (usesRecentDatabase(output) ? output : null))
+          .catch(() => null);
+    if (early === null) await update;
+    const output =
+      early ??
+      (await scan().catch((error: unknown) => {
+        if (updateFailure === null) throw error;
+        detail =
+          "Grype could not update its vulnerability database, and the one installed could not be used.";
+        throw updateFailure;
+      }));
     detail = "Grype returned an invalid or incomplete report.";
     reported = true;
-    const report = object(JSON.parse(result.stdout));
+    const report = object(JSON.parse(output));
     const descriptor = object(report.descriptor);
     const scannerVersion = required(descriptor.version);
     const found = advisoryFindings(report, file, scope);
-    const db = object(descriptor.db);
-    const status =
-      db.status && typeof db.status === "object" ? object(db.status) : db;
-    const databaseBuilt =
-      typeof status.built === "string" ? status.built : undefined;
-    if (status.valid !== true || !databaseBuilt)
-      throw new Error("Unverified database");
+    const databaseBuilt = reportDatabase(descriptor);
+    if (!databaseBuilt) throw new Error("Unverified database");
     findings.push(...found);
     recordVulnerabilitySuccess("scanner", scope);
     checks.push({

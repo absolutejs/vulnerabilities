@@ -6,6 +6,19 @@
 			"changes": [
 				{
 					"kind": "added",
+					"summary": "scanProject takes databaseUpdateWaitMs: how long a scan waits for a new vulnerability database before it reads the installed one, while the update carries on for the next scan. A database that is missing or more than two days old is always waited for. Without it nothing changes",
+					"symbols": [
+						"ScanOptions"
+					]
+				}
+			],
+			"date": "2026-12-31",
+			"version": "0.17.14"
+		},
+		{
+			"changes": [
+				{
+					"kind": "added",
 					"summary": "Ship offline vulnerabilities diagnostics through the ./diagnostics export for Doctor 0.147.0 and later."
 				}
 			],
